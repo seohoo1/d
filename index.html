@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>1v1 난투 액션 게임</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #1a1a1a;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+        #menu {
+            margin-top: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #2c3e50;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.5);
+        }
+        .selectors {
+            display: flex;
+            gap: 50px;
+            margin-bottom: 20px;
+        }
+        .player-select {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #34495e;
+            padding: 15px;
+            border-radius: 8px;
+        }
+        select {
+            padding: 5px;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        button {
+            padding: 10px 30px;
+            font-size: 20px;
+            font-weight: bold;
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover { background-color: #c0392b; }
+        canvas {
+            background-color: #222;
+            border-bottom: 5px solid #7f8c8d;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            display: none;
+            margin-top: 20px;
+        }
+        .controls-info {
+            display: flex;
+            justify-content: space-between;
+            width: 800px;
+            margin-top: 10px;
+            font-size: 14px;
+            color: #bdc3c7;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <h2>🔥 1v1 액션 난투 대전 🔥</h2>
+        <div class="selectors">
+            <div class="player-select">
+                <h3 style="color: #3498db;">1P (왼쪽)</h3>
+                <p>이동: W A D | 공격: Space | 궁극기: S</p>
+                <select id="p1-char"></select>
+            </div>
+            <div class="player-select">
+                <h3 style="color: #e74c3c;">2P (오른쪽)</h3>
+                <p>이동: ↑ ← → | 공격: Enter | 궁극기: ↓</p>
+                <select id="p2-char"></select>
+            </div>
+        </div>
+        <button onclick="startGame()">전투 시작!</button>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    
+    <div class="controls-info" id="controls" style="display: none;">
+        <span><strong>1P:</strong> W(점프), A/D(좌우), Space(기본공격), S(필살기)</span>
+        <span><strong>2P:</strong> ↑(점프), ←/→(좌우), Enter(기본공격), ↓(필살기)</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const menu = document.getElementById("menu");
+        const controlsInfo = document.getElementById("controls");
+
+        // 10가지 캐릭터 스킬 및 속성 정의
+        const CHARACTERS = {
+            "검사": { color: "#3498db", skillName: "강베기", cost: 80, speed: 5,
+                skill: (p) => spawnHitbox(p, 80, 50, p.facing * 2, 0, 15, 30, "#2980b9") },
+            "궁수": { color: "#2ecc71", skillName: "관통화살", cost: 60, speed: 6,
+                skill: (p) => spawnHitbox(p, 40, 10, p.facing * 15, 0, 60, 20, "#27ae60", true) },
+            "마법사": { color: "#9b59b6", skillName: "파이어볼", cost: 100, speed: 4,
+                skill: (p) => spawnHitbox(p, 60, 60, p.facing * 7, 0, 100, 45, "#8e44ad") },
+            "닌자": { color: "#34495e", skillName: "순보 암살", cost: 70, speed: 7,
+                skill: (p) => { p.x += p.facing * 200; spawnHitbox(p, 50, 50, 0, 0, 10, 25, "#2c3e50"); } },
+            "탱커": { color: "#f1c40f", skillName: "지진", cost: 100, speed: 3.5,
+                skill: (p) => spawnHitbox(p, 300, 30, 0, 0, 20, 25, "#f39c12", true, true) },
+            "저격수": { color: "#1abc9c", skillName: "레이저", cost: 120, speed: 5,
+                skill: (p) => spawnHitbox(p, 800, 15, p.facing * 30, 0, 15, 50, "#16a085", true) },
+            "광전사": { color: "#e67e22", skillName: "휠윈드", cost: 100, speed: 4.5,
+                skill: (p) => spawnHitbox(p, 100, 60, 0, 0, 40, 35, "rgba(230, 126, 34, 0.7)", true, true) },
+            "유령": { color: "#bdc3c7", skillName: "유령 돌진", cost: 80, speed: 6,
+                skill: (p) => { p.dx = p.facing * 20; spawnHitbox(p, 60, 60, p.facing * 20, 0, 15, 30, "rgba(189, 195, 199, 0.8)", true); } },
+            "폭탄마": { color: "#e74c3c", skillName: "메가 폭탄", cost: 90, speed: 5,
+                skill: (p) => { let h = spawnHitbox(p, 30, 30, p.facing * 5, -5, 60, 0, "#c0392b"); h.gravity = 0.5; h.explode = true; } },
+            "성기사": { color: "#f39c12", skillName: "성스러운 빛", cost: 120, speed: 4,
+                skill: (p) => { p.hp = Math.min(100, p.hp + 30); spawnHitbox(p, 120, 100, 0, 0, 20, 20, "rgba(241, 196, 15, 0.5)", true, true); } }
+        };
+
+        // 드롭다운 메뉴 채우기
+        const p1Select = document.getElementById("p1-char");
+        const p2Select = document.getElementById("p2-char");
+        for (let name in CHARACTERS) {
+            p1Select.innerHTML += `<option value="${name}">${name}</option>`;
+            p2Select.innerHTML += `<option value="${name}" ${name==='궁수'?'selected':''}>${name}</option>`;
+        }
+
+        let players = [];
+        let hitboxes = [];
+        let keys = {};
+        let gameLoopId;
+        const GRAVITY = 0.6;
+        const GROUND_Y = 350;
+
+        // 키보드 이벤트
+        window.addEventListener("keydown", (e) => keys[e.code] = true);
+        window.addEventListener("keyup", (e) => keys[e.code] = false);
+
+        class Player {
+            constructor(id, x, charName, isP1) {
+                this.id = id;
+                this.isP1 = isP1;
+                this.width = 40;
+                this.height = 60;
+                this.x = x;
+                this.y = GROUND_Y - this.height;
+                this.dx = 0;
+                this.dy = 0;
+                
+                let charData = CHARACTERS[charName];
+                this.color = charData.color;
+                this.speed = charData.speed;
+                this.charName = charName;
+                this.skillName = charData.skillName;
+                this.skillCost = charData.cost;
+                this.useSkillLogic = charData.skill;
+
+                this.hp = 100;
+                this.energy = 0;
+                this.facing = isP1 ? 1 : -1;
+                this.isJumping = false;
+                this.attackCooldown = 0;
+                this.knockbackTime = 0;
+            }
+
+            update() {
+                // 에너지 자연 회복
+                if (this.energy < 120) this.energy += 0.2;
+                if (this.attackCooldown > 0) this.attackCooldown--;
+                if (this.knockbackTime > 0) this.knockbackTime--;
+
+                // 조작 (넉백 상태가 아닐 때만)
+                if (this.knockbackTime <= 0) {
+                    if (this.isP1) {
+                        if (keys["KeyA"]) { this.dx = -this.speed; this.facing = -1; }
+                        else if (keys["KeyD"]) { this.dx = this.speed; this.facing = 1; }
+                        else { this.dx = 0; }
+                        if (keys["KeyW"] && !this.isJumping) { this.dy = -12; this.isJumping = true; }
+                        if (keys["Space"] && this.attackCooldown === 0) this.basicAttack();
+                        if (keys["KeyS"] && this.energy >= this.skillCost) this.useSkill();
+                    } else {
+                        if (keys["ArrowLeft"]) { this.dx = -this.speed; this.facing = -1; }
+                        else if (keys["ArrowRight"]) { this.dx = this.speed; this.facing = 1; }
+                        else { this.dx = 0; }
+                        if (keys["ArrowUp"] && !this.isJumping) { this.dy = -12; this.isJumping = true; }
+                        if (keys["Enter"] && this.attackCooldown === 0) this.basicAttack();
+                        if (keys["ArrowDown"] && this.energy >= this.skillCost) this.useSkill();
+                    }
+                }
+
+                // 물리 엔진 적용
+                this.dy += GRAVITY;
+                this.x += this.dx;
+                this.y += this.dy;
+
+                // 맵 경계 제한
+                if (this.x < 0) this.x = 0;
+                if (this.x > canvas.width - this.width) this.x = canvas.width - this.width;
+                if (this.y >= GROUND_Y - this.height) {
+                    this.y = GROUND_Y - this.height;
+                    this.dy = 0;
+                    this.isJumping = false;
+                }
+            }
+
+            basicAttack() {
+                this.attackCooldown = 25;
+                // 기본 공격은 짧은 사거리의 타격박스 생성
+                spawnHitbox(this, 40, 40, this.facing * 5, 0, 10, 5, "#fff");
+            }
+
+            useSkill() {
+                this.energy -= this.skillCost;
+                this.useSkillLogic(this);
+            }
+
+            takeDamage(amount, knockbackX) {
+                this.hp -= amount;
+                this.energy = Math.min(120, this.energy + amount); // 맞으면 게이지 추가 획득
+                this.dx = knockbackX * 1.5;
+                this.dy = -4;
+                this.knockbackTime = 15;
+            }
+
+            draw() {
+                // 플레이어 그리기
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // 눈(방향) 그리기
+                ctx.fillStyle = "white";
+                let eyeX = this.facing === 1 ? this.x + 25 : this.x + 5;
+                ctx.fillRect(eyeX, this.y + 10, 10, 10);
+            }
+        }
+
+        // 타격박스(투사체 및 스킬 이펙트) 생성 함수
+        function spawnHitbox(owner, w, h, dx, dy, life, damage, color, pierce = false, center = false) {
+            let x = center ? owner.x + owner.width/2 - w/2 : (owner.facing === 1 ? owner.x + owner.width : owner.x - w);
+            let y = center ? owner.y + owner.height/2 - h/2 : owner.y + owner.height/2 - h/2;
+            
+            let box = { ownerId: owner.id, x, y, w, h, dx, dy, life, damage, color, pierce, hitIds: [], gravity: 0, explode: false };
+            hitboxes.push(box);
+            return box;
+        }
+
+        function startGame() {
+            menu.style.display = "none";
+            canvas.style.display = "block";
+            controlsInfo.style.display = "flex";
+            
+            players = [
+                new Player(1, 100, p1Select.value, true),
+                new Player(2, 660, p2Select.value, false)
+            ];
+            hitboxes = [];
+            
+            if (gameLoopId) cancelAnimationFrame(gameLoopId);
+            gameLoop();
+        }
+
+        function checkCollision(r1, r2) {
+            return r1.x < r2.x + r2.w && r1.x + r1.w > r2.x &&
+                   r1.y < r2.y + r2.height && r1.y + r1.h > r2.y;
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 땅 그리기
+            ctx.fillStyle = "#34495e";
+            ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
+
+            // 타격박스 로직
+            for (let i = hitboxes.length - 1; i >= 0; i--) {
+                let hb = hitboxes[i];
+                hb.x += hb.dx;
+                hb.y += hb.dy;
+                hb.dy += hb.gravity;
+                hb.life--;
+
+                ctx.fillStyle = hb.color;
+                ctx.fillRect(hb.x, hb.y, hb.w, hb.h);
+
+                // 플레이어와 타격박스 충돌
+                players.forEach(p => {
+                    if (hb.ownerId !== p.id && !hb.hitIds.includes(p.id) && 
+                        hb.x < p.x + p.width && hb.x + hb.w > p.x && hb.y < p.y + p.height && hb.y + hb.h > p.y) {
+                        
+                        p.takeDamage(hb.damage, hb.dx > 0 ? 10 : (hb.dx < 0 ? -10 : (p.x > hb.x ? 10 : -10)));
+                        hb.hitIds.push(p.id);
+                        if (!hb.pierce) hb.life = 0; // 관통 속성이 없으면 즉시 사라짐
+                    }
+                });
+
+                // 폭탄마 스킬 특수효과 (터질 때 큰 데미지)
+                if (hb.life <= 0 && hb.explode) {
+                    spawnHitbox({id: hb.ownerId, x: hb.x, y: hb.y, width: hb.w, height: hb.h, facing: 1}, 
+                                120, 120, 0, 0, 10, 40, "#e74c3c", true, true);
+                }
+
+                if (hb.life <= 0) hitboxes.splice(i, 1);
+            }
+
+            // 플레이어 로직 및 UI 그리기
+            players.forEach((p, index) => {
+                p.update();
+                p.draw();
+
+                // UI: 체력바 및 마나바 위치 계산
+                let uiX = index === 0 ? 50 : 450;
+                ctx.textAlign = index === 0 ? "left" : "right";
+                
+                // 이름 및 스킬 정보
+                ctx.fillStyle = "white";
+                ctx.font = "16px Arial";
+                ctx.fillText(`P${index+1} [${p.charName}] - 궁극기: ${p.skillName} (비용: ${p.skillCost})`, index === 0 ? uiX : uiX + 300, 30);
+
+                // 체력바 배경
+                ctx.fillStyle = "#555";
+                ctx.fillRect(uiX, 40, 300, 20);
+                // 체력바
+                ctx.fillStyle = "#e74c3c";
+                ctx.fillRect(uiX, 40, Math.max(0, p.hp) * 3, 20);
+                
+                // 에너지(마나) 배경
+                ctx.fillStyle = "#555";
+                ctx.fillRect(uiX, 65, 300, 10);
+                // 에너지(마나) 바
+                ctx.fillStyle = p.energy >= p.skillCost ? "#f1c40f" : "#3498db";
+                ctx.fillRect(uiX, 65, Math.min(120, p.energy) * (300/120), 10);
+            });
+
+            // 승패 판정
+            if (players[0].hp <= 0 || players[1].hp <= 0) {
+                ctx.fillStyle = "rgba(0,0,0,0.7)";
+                ctx.fillRect(0,0,canvas.width,canvas.height);
+                ctx.fillStyle = "white";
+                ctx.font = "bold 50px Arial";
+                ctx.textAlign = "center";
+                let winner = players[0].hp > 0 ? "1P 승리!" : (players[1].hp > 0 ? "2P 승리!" : "무승부!");
+                ctx.fillText(winner, canvas.width/2, canvas.height/2);
+                
+                setTimeout(() => {
+                    menu.style.display = "flex";
+                    canvas.style.display = "none";
+                    controlsInfo.style.display = "none";
+                }, 3000);
+                return;
+            }
+
+            gameLoopId = requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
